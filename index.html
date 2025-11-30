@@ -1,0 +1,72 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Juegos</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f0f4f8;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+        h1 {
+            margin-top: 40px;
+            color: #333;
+        }
+        nav {
+            margin: 30px 0;
+        }
+        ul {
+            list-style: none;
+            padding: 0;
+            display: flex;
+            gap: 30px;
+        }
+        li {
+            background: #fff;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            transition: box-shadow 0.2s;
+        }
+        li:hover {
+            box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+        }
+        a {
+            display: block;
+            padding: 18px 32px;
+            text-decoration: none;
+            color: #0077cc;
+            font-size: 1.2em;
+            font-weight: bold;
+        }
+        a:hover {
+            color: #005fa3;
+        }
+    </style>
+</head>
+<body>
+    <h1>Bienvenido a Juegos</h1>
+    <nav>
+        <ul>
+            <li><a href="#" onclick="cargarJuego('buscando_personajes/index.html')">Buscando Personajes</a></li>
+            <li><a href="#" onclick="cargarJuego('marilan_se_undio/index.html')">Marilán se Hundió</a></li>
+        </ul>
+    </nav>
+    <p>Selecciona un juego del menú para comenzar a jugar.</p>
+    <iframe id="juegoFrame" src="" style="width:90vw; height:70vh; border:2px solid #0077cc; border-radius:10px; background:#fff; box-shadow:0 2px 16px rgba(0,0,0,0.08); display:none;"></iframe>
+    <script>
+        function cargarJuego(url) {
+            var frame = document.getElementById('juegoFrame');
+            frame.src = url;
+            frame.style.display = 'block';
+        }
+    </script>
+</body>
+</html>

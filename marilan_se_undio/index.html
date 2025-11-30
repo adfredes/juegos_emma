@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Marilan Se Undió - El Rescate de las Sirenas</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Estilos personalizados para el juego */
+        @import url('https://fonts.googleapis.com/css2?family=Pacifico&family=Inter:wght@400;700;900&display=swap');
+        
+        body {
+            background-color: #fce4ec; /* Rosa muy claro, Sanrio style */
+            font-family: 'Inter', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 10px;
+        }
+
+        #game-container {
+            width: 100%;
+            max-width: 600px;
+            background: #fff;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(255, 99, 177, 0.4);
+            padding: 20px;
+            text-align: center;
+        }
+
+        #game-title {
+            font-family: 'Pacifico', cursive;
+            color: #ff69b4; /* Rosa fuerte */
+            text-shadow: 2px 2px #fff;
+        }
+
+        canvas {
+            background: linear-gradient(180deg, #87ceeb 0%, #4682b4 100%); /* Degradado de azul de mar */
+            border: 5px solid #ff99cc;
+            border-radius: 15px;
+            margin-bottom: 15px;
+            touch-action: manipulation; /* Permite algunos gestos pero optimiza para botones */
+        }
+
+        .button-style {
+            padding: 10px 15px;
+            border-radius: 10px;
+            font-weight: bold;
+            text-transform: uppercase;
+            transition: all 0.2s ease-in-out;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        .button-style:hover {
+            box-shadow: 0 6px 10px rgba(0, 0, 0, 0.2);
+            transform: translateY(-2px);
+        }
+        
+        /* Estilos de Personajes */
+        .character-button {
+            border: 3px solid transparent;
+            cursor: pointer;
+            transition: transform 0.1s, border-color 0.2s;
+            filter: drop-shadow(0 2px 5px rgba(0,0,0,0.2));
+        }
+
+        .character-button.selected {
+            border-color: #ff69b4;
+            transform: scale(1.05);
+            box-shadow: 0 0 15px #ff69b4;
+        }
+
+        /* Controles de movimiento para móvil */
+        #mobile-controls {
+            display: grid;
+            grid-template-areas: ". up ." "left fire right" ". down .";
+            gap: 10px;
+            margin-top: 15px;
+        }
+        
+        #up-control { grid-area: up; }
+        #down-control { grid-area: down; }
+        #left-control { grid-area: left; }
+        #right-control { grid-area: right; }
+        #shoot-control { 
+            grid-area: fire;
+            /* Estilo especial para el botón de disparo */
+            background-color: #ff4500; /* Naranja oscuro */
+            color: white;
+            padding: 20px;
+            font-size: 1.25rem;
+            border-radius: 50%;
+            box-shadow: 0 6px #cc3700;
+        }
+        
+        #shoot-control:active {
+            box-shadow: 0 2px #cc3700;
+            transform: translateY(4px);
+        }
+
+        /* Estilo para el área de mensajes */
+        #message-box {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.98);
+            padding: 25px;
+            border-radius: 15px;
+            box-shadow: 0 0 40px rgba(0,0,0,0.5);
+            z-index: 100;
+            display: none;
+            width: 90%;
+            max-width: 400px;
+        }
+    </style>
+</head>
+<body class="bg-pink-100">
+
+    <div id="game-container" class="space-y-4">
+        <h1 id="game-title" class="text-4xl font-bold mb-4">Marilan Se Undió</h1>
+        
+        <div id="status-bar" class="flex justify-between text-lg font-semibold text-gray-700 px-2">
+            <span id="level-display">Nivel: 1</span>
+            <span id="score-display">Pirañas Derrotadas: 0</span>
+            <span id="lives-display" class="text-red-500">Vidas: 3</span>
+        </div>
+
+        <canvas id="gameCanvas" width="560" height="300"></canvas>
+
+        <div id="controls" class="space-y-3">
+            <div id="character-selection" class="flex justify-center space-x-4 mb-4">
+                <!-- Los botones de selección de personaje se llenarán con JS -->
+            </div>
+            
+            <button id="startButton" class="button-style bg-pink-500 text-white hover:bg-pink-600 w-full md:w-1/2 mx-auto">
+                Comenzar Aventura
+            </button>
+            <button id="retryButton" class="button-style bg-red-500 text-white hover:bg-red-600 w-full md:w-1/2 mx-auto hidden">
+                Reintentar
+            </button>
+        </div>
+
+        <!-- Controles de 4 direcciones y disparo para dispositivos móviles -->
+        <div id="mobile-controls" class="w-full max-w-xs mx-auto hidden">
+            <button id="up-control" class="button-style bg-blue-400 text-white hover:bg-blue-500">↑</button>
+            <button id="left-control" class="button-style bg-blue-400 text-white hover:bg-blue-500">←</button>
+            <button id="shoot-control">Disparar</button>
+            <button id="right-control" class="button-style bg-blue-400 text-white hover:bg-blue-500">→</button>
+            <button id="down-control" class="button-style bg-blue-400 text-white hover:bg-blue-500">↓</button>
+        </div>
+    </div>
+
+    <!-- Message Box / Modal -->
+    <div id="message-box" class="hidden">
+        <h2 id="message-title" class="text-2xl font-bold mb-3 text-pink-600">¡Ganaste!</h2>
+        <p id="message-text" class="mb-4 text-gray-700">Has derrotado al monstruo y desbloqueado un nuevo personaje.</p>
+        <button id="message-close-button" class="button-style bg-pink-500 text-white hover:bg-pink-600">
+            Continuar
+        </button>
+    </div>
+
+    <script>
+        // Configuración de la API Key (Dejar vacía)
+        const apiKey = "";
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+        // --- Configuración del Juego ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        let animationFrameId;
+        
+        // Estado del juego
+        let gameState = 'menu'; // 'menu', 'playing', 'level-complete', 'boss', 'game-over', 'win'
+        let currentLevel = 1;
+        let score = 0;
+        let lives = 3;
+        const MAX_LEVELS = 5;
+
+        // Personajes disponibles
+        const characters = [
+            { id: 'melody', name: 'My Melody', color: '#FFB6C1', accent: '#FF1493' }, // Rosa claro/fuerte
+            { id: 'kuromi', name: 'Kuromi', color: '#8A2BE2', accent: '#000000' }, // Morado/Negro
+            { id: 'kitty', name: 'Hello Kitty', color: '#FFFFFF', accent: '#FF0000' }, // Blanco/Rojo
+            { id: 'cinnamoroll', name: 'Cinnamoroll (¡Desbloqueado!)', color: '#ADD8E6', accent: '#D3D3D3', locked: true }
+        ];
+
+        let selectedCharacter = characters[0]; // My Melody por defecto
+
+        // Objeto Jugador
+        let player = {
+            x: 50,
+            y: canvas.height / 2,
+            width: 30,
+            height: 30,
+            speed: 4, // Velocidad de movimiento del RPG
+            dx: 0, // Dirección X
+            dy: 0, // Dirección Y
+        };
+
+        // Objeto Boss (Nivel 5)
+        let boss = {
+            health: 20, // Más vida para el jefe
+            maxHealth: 20,
+            x: canvas.width - 80,
+            y: canvas.height / 2,
+            width: 80,
+            height: 80,
+            speed: 1.5,
+            color: '#4B0082' // Índigo oscuro para el monstruo
+        };
+        
+        // --- Elementos del Nivel (Enemigos y Balas) ---
+        let enemies = []; // Las pirañas son los enemigos
+        let bullets = []; // Proyectiles
+        let cage = null; // La jaula a rescatar
+        let lastPiranhaTime = 0;
+        const piranhaSpawnInterval = 1000; // 1 segundo entre pirañas
+
+        // Control de teclado para movimiento suave
+        const keys = {
+            ArrowUp: false,
+            ArrowDown: false,
+            ArrowLeft: false,
+            ArrowRight: false,
+            Space: false
+        };
+
+        // --- Funciones de Utilidad ---
+
+        // Función para mostrar mensajes modales
+        function showMessage(title, text, buttonText, callback) {
+            document.getElementById('message-title').textContent = title;
+            document.getElementById('message-text').textContent = text;
+            const closeButton = document.getElementById('message-close-button');
+            closeButton.textContent = buttonText;
+            
+            closeButton.onclick = () => {
+                document.getElementById('message-box').classList.add('hidden');
+                if (callback) callback();
+            };
+            
+            document.getElementById('message-box').classList.remove('hidden');
+        }
+        
+        // Función para generar una piraña
+        function generatePiranha() {
+            if (gameState !== 'playing' && gameState !== 'boss') return;
+
+            const piranhaSize = 25;
+            const piranhaY = Math.random() * (canvas.height - piranhaSize);
+            const piranhaSpeed = 1.5 + (currentLevel - 1) * 0.5; // La velocidad aumenta con el nivel
+
+            enemies.push({
+                x: canvas.width,
+                y: piranhaY,
+                width: piranhaSize,
+                height: piranhaSize,
+                speed: piranhaSpeed,
+                color: '#FF4500', // Naranja rojizo para el peligro
+                health: currentLevel === MAX_LEVELS ? 3 : 1, // El jefe genera pirañas más fuertes
+                type: 'piranha'
+            });
+        }
+
+        // Genera la jaula al final de los niveles (1-4)
+        function generateCage() {
+            cage = {
+                x: canvas.width * 2, // Muy lejos, el nivel termina cuando llegas a ella
+                y: canvas.height / 2 - 20,
+                width: 40,
+                height: 40,
+                color: '#FFD700' // Dorado
+            };
+        }
+
+        // --- Lógica de Dibujo ---
+
+        // Dibuja al personaje sirena
+        function drawPlayer() {
+            ctx.fillStyle = selectedCharacter.color;
+            ctx.beginPath();
+            // Cuerpo de sirena (simple círculo)
+            ctx.arc(player.x, player.y, player.width / 2, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Detalle del personaje (ej. orejas/lazo/etc.)
+            ctx.fillStyle = selectedCharacter.accent;
+            if (selectedCharacter.id === 'kitty') {
+                // Lazo de Hello Kitty
+                ctx.fillRect(player.x + 8, player.y - 15, 5, 5);
+            } else if (selectedCharacter.id === 'melody') {
+                // Capucha de My Melody (símbolo simple)
+                ctx.beginPath();
+                ctx.moveTo(player.x, player.y - 15);
+                ctx.lineTo(player.x + 10, player.y - 5);
+                ctx.lineTo(player.x - 10, player.y - 5);
+                ctx.closePath();
+                ctx.fill();
+            } else if (selectedCharacter.id === 'kuromi') {
+                // Calavera de Kuromi (símbolo simple)
+                ctx.fillStyle = '#FFFFFF';
+                ctx.beginPath();
+                ctx.arc(player.x, player.y - 10, 5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // Dibuja una piraña (enemigo)
+        function drawEnemy(enemy) {
+            ctx.fillStyle = enemy.color;
+            ctx.beginPath();
+            // Forma de piraña (triángulo simple para simular la cabeza y el cuerpo)
+            ctx.moveTo(enemy.x, enemy.y);
+            ctx.lineTo(enemy.x - enemy.width, enemy.y - enemy.height / 2);
+            ctx.lineTo(enemy.x - enemy.width, enemy.y + enemy.height / 2);
+            ctx.closePath();
+            ctx.fill();
+            
+            // Ojo malvado
+            ctx.fillStyle = 'white';
+            ctx.beginPath();
+            ctx.arc(enemy.x - 5, enemy.y, 3, 0, Math.PI * 2);
+            ctx.fill();
+            
+            ctx.fillStyle = 'black';
+            ctx.beginPath();
+            ctx.arc(enemy.x - 5, enemy.y, 1, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Dibuja el proyectil (bala)
+        function drawBullet(bullet) {
+            ctx.fillStyle = bullet.color;
+            ctx.beginPath();
+            ctx.arc(bullet.x, bullet.y, bullet.radius, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Dibuja la jaula y la persona
+        function drawCage() {
+            if (!cage) return;
+            
+            // Jaula (rectángulo amarillo)
+            ctx.strokeStyle = cage.color;
+            ctx.lineWidth = 3;
+            ctx.strokeRect(cage.x, cage.y, cage.width, cage.height);
+            
+            // Persona atrapada (emoji)
+            ctx.font = '24px Inter';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('🧑', cage.x + cage.width / 2, cage.y + cage.height / 2);
+        }
+        
+        // Dibuja el jefe
+        function drawBoss() {
+            ctx.fillStyle = boss.color;
+            ctx.beginPath();
+            // Monstruo de agua
+            ctx.arc(boss.x, boss.y, boss.width / 2, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Ojo de monstruo
+            ctx.fillStyle = 'red';
+            ctx.beginPath();
+            ctx.arc(boss.x - 15, boss.y - 15, 15, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Barra de vida
+            const healthBarWidth = boss.width * 1.2;
+            const healthBarHeight = 8;
+            ctx.fillStyle = '#555';
+            ctx.fillRect(boss.x - healthBarWidth / 2, boss.y - boss.height / 2 - 15, healthBarWidth, healthBarHeight);
+            ctx.fillStyle = '#00ff00';
+            ctx.fillRect(boss.x - healthBarWidth / 2, boss.y - boss.height / 2 - 15, healthBarWidth * (boss.health / boss.maxHealth), healthBarHeight);
+        }
+
+        // --- Lógica del Juego ---
+
+        // Verifica colisión Círculo-Círculo (para Player/Bullet)
+        function checkCircleCollision(objA, objB) {
+            const dx = objA.x - objB.x;
+            const dy = objA.y - objB.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            return distance < (objA.width / 2) + (objB.width / 2);
+        }
+        
+        // Verifica colisión Círculo-Rectángulo (para Player/Cage)
+        function checkRectCollision(circle, rect) {
+            const closestX = Math.max(rect.x, Math.min(circle.x, rect.x + rect.width));
+            const closestY = Math.max(rect.y, Math.min(circle.y, rect.y + rect.height));
+
+            const dx = circle.x - closestX;
+            const dy = circle.y - closestY;
+
+            return (dx * dx + dy * dy) < (circle.width / 2) * (circle.width / 2);
+        }
+
+
+        // Inicializa un nuevo nivel
+        function initLevel() {
+            enemies = [];
+            bullets = [];
+            player.x = 50;
+            player.y = canvas.height / 2;
+            player.dx = 0;
+            player.dy = 0;
+            
+            // Ajustar vida del jefe
+            if (currentLevel === MAX_LEVELS) {
+                boss.health = 20;
+                boss.maxHealth = 20;
+            } else {
+                generateCage();
+            }
+            
+            document.getElementById('level-display').textContent = `Nivel: ${currentLevel}`;
+            document.getElementById('score-display').textContent = `Pirañas Derrotadas: ${score}`;
+            document.getElementById('lives-display').textContent = `Vidas: ${lives}`;
+        }
+
+        // Lanza un proyectil
+        function shoot() {
+            if (gameState !== 'playing' && gameState !== 'boss') return;
+            bullets.push({
+                x: player.x + player.width / 2,
+                y: player.y,
+                radius: 5,
+                width: 10, // Para la función de colisión (solo necesita un tamaño)
+                height: 10, 
+                speed: 7,
+                color: '#FFFF00' // Burbuja amarilla brillante
+            });
+        }
+        
+        // --- Actualización del Bucle ---
+
+        function update() {
+            // 1. Movimiento del jugador
+            player.x += player.dx * player.speed;
+            player.y += player.dy * player.speed;
+
+            // Limitar al jugador dentro de los límites del canvas
+            player.x = Math.max(player.width / 2, Math.min(canvas.width - player.width / 2, player.x));
+            player.y = Math.max(player.height / 2, Math.min(canvas.height - player.height / 2, player.y));
+            
+            // 2. Generación y movimiento de pirañas
+            if (Date.now() - lastPiranhaTime > piranhaSpawnInterval / (currentLevel * 0.5)) {
+                generatePiranha();
+                lastPiranhaTime = Date.now();
+            }
+
+            enemies.forEach(enemy => {
+                // La piraña avanza hacia la izquierda
+                enemy.x -= enemy.speed;
+            });
+            
+            // 3. Movimiento de balas
+            bullets.forEach(bullet => {
+                bullet.x += bullet.speed;
+            });
+
+            // 4. Colisiones
+            
+            // Balas vs. Pirañas (Enemigos)
+            bullets = bullets.filter(bullet => {
+                let hit = false;
+                enemies = enemies.filter(enemy => {
+                    // Usamos una colisión más simple para la piraña, asumiendo su punto central
+                    if (checkCircleCollision(bullet, {x: enemy.x - enemy.width/2, y: enemy.y, width: enemy.width, height: enemy.height})) {
+                        enemy.health--;
+                        hit = true; // La bala siempre se destruye al golpear
+                        if (enemy.health <= 0) {
+                            score++;
+                            document.getElementById('score-display').textContent = `Pirañas Derrotadas: ${score}`;
+                            return false; // Eliminar enemigo
+                        }
+                    }
+                    return true; // Mantener enemigo
+                });
+                return !hit && bullet.x < canvas.width; // Eliminar bala si golpeó o salió de pantalla
+            });
+
+            // Jugador vs. Pirañas (Enemigos)
+            enemies = enemies.filter(enemy => {
+                if (checkCircleCollision(player, {x: enemy.x - enemy.width/2, y: enemy.y, width: enemy.width, height: enemy.height})) {
+                    // Colisión: El jugador pierde vida
+                    lives--;
+                    document.getElementById('lives-display').textContent = `Vidas: ${lives}`;
+                    if (lives <= 0) {
+                        handleGameOver();
+                        return false; 
+                    }
+                    // La piraña se destruye al chocar
+                    return false; 
+                }
+                // Si la piraña sale de la pantalla sin chocar (se escapa), la eliminamos
+                return enemy.x > 0;
+            });
+
+            // Jugador vs. Jaula (Fin de nivel normal)
+            if (cage) {
+                 if (checkRectCollision(player, cage)) {
+                    gameState = 'level-complete';
+                    
+                    showMessage(
+                        '¡Rescate Exitoso!',
+                        `Has salvado a la persona en el Nivel ${currentLevel}. ¡Prepárate para más pirañas!`,
+                        'Siguiente Nivel',
+                        () => {
+                            currentLevel++;
+                            if (currentLevel > MAX_LEVELS) {
+                                // Esto no debería pasar, el Nivel 5 es el Jefe
+                            } else {
+                                startGame();
+                            }
+                        }
+                    );
+                    cage = null; // Eliminar la jaula
+                    return;
+                }
+                // Simular scroll para alcanzar la jaula
+                cage.x -= 1; 
+                if (cage.x < canvas.width / 2 && currentLevel < MAX_LEVELS) {
+                     // Si el jugador está cerca, la jaula desaparece para que se la pueda alcanzar
+                } else if (cage.x < -cage.width) {
+                    // Si el jugador se demora mucho y la jaula se va
+                    showMessage(
+                        'Jaula Perdida',
+                        `¡La jaula se fue demasiado lejos! La persona se perdió. Debes ser más rápido.`,
+                        'Reintentar Nivel',
+                        resetGame
+                    );
+                    return;
+                }
+            }
+            
+            // Lógica del jefe (Nivel 5)
+            if (gameState === 'boss') {
+                // Movimiento del jefe (sigue al jugador lentamente)
+                if (boss.y < player.y) boss.y += boss.speed / 2;
+                if (boss.y > player.y) boss.y -= boss.speed / 2;
+                
+                // Colisión Jugador vs. Jefe
+                if (checkCircleCollision(player, {x: boss.x, y: boss.y, width: boss.width, height: boss.height})) {
+                    lives--;
+                    document.getElementById('lives-display').textContent = `Vidas: ${lives}`;
+                    player.x = 50; // Empujar al jugador
+                    
+                    if (lives <= 0) {
+                        handleGameOver();
+                        return;
+                    }
+                }
+                
+                // Balas vs. Jefe
+                bullets = bullets.filter(bullet => {
+                    if (checkCircleCollision(bullet, {x: boss.x, y: boss.y, width: boss.width, height: boss.height})) {
+                        boss.health--;
+                        
+                        if (boss.health <= 0) {
+                            handleWin();
+                            return false; // Eliminar bala
+                        }
+                        return false; // Eliminar bala
+                    }
+                    return true;
+                });
+            }
+        }
+        
+        // Bucle principal del juego
+        function gameLoop() {
+            if (gameState === 'playing' || gameState === 'boss') {
+                update();
+                draw();
+                animationFrameId = requestAnimationFrame(gameLoop);
+            }
+        }
+        
+        // Función de dibujo
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height); // Limpiar
+            
+            // Efecto burbujas de fondo (estética)
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+            ctx.beginPath();
+            ctx.arc(canvas.width - 50, canvas.height - 20, 5, 0, Math.PI * 2);
+            ctx.arc(canvas.width - 20, canvas.height / 2, 8, 0, Math.PI * 2);
+            ctx.arc(10, 10, 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            enemies.forEach(drawEnemy);
+            bullets.forEach(drawBullet);
+            drawPlayer();
+            
+            if (currentLevel < MAX_LEVELS && cage) {
+                drawCage();
+            } else if (currentLevel === MAX_LEVELS) {
+                drawBoss();
+            }
+        }
+
+        // --- Manejo de Eventos y Estados ---
+
+        function handleGameOver() {
+            gameState = 'game-over';
+            cancelAnimationFrame(animationFrameId);
+            document.getElementById('startButton').classList.add('hidden');
+            document.getElementById('retryButton').classList.remove('hidden');
+            document.getElementById('mobile-controls').classList.add('hidden');
+
+            showMessage(
+                '¡Juego Terminado!',
+                `¡Las pirañas te atraparon! Lograste derrotar a ${score} pirañas. Inténtalo de nuevo.`,
+                'Reintentar Juego',
+                resetGame
+            );
+        }
+        
+        function handleWin() {
+            gameState = 'win';
+            cancelAnimationFrame(animationFrameId);
+            
+            // Desbloquear Cinnamoroll
+            const cinnamorollChar = characters.find(c => c.id === 'cinnamoroll');
+            if (cinnamorollChar) {
+                cinnamorollChar.locked = false;
+            }
+            renderCharacterButtons(); // Actualizar la UI
+            
+            document.getElementById('startButton').classList.add('hidden');
+            document.getElementById('mobile-controls').classList.add('hidden');
+            
+            showMessage(
+                '¡VICTORIA!',
+                `¡Has derrotado al Monstruo de Agua, salvado Marilan y desbloqueado a Cinnamoroll!`,
+                'Volver al Menú',
+                resetGame
+            );
+        }
+
+        function startGame() {
+            if (currentLevel === MAX_LEVELS) {
+                gameState = 'boss';
+                showMessage(
+                    '¡Nivel 5: El Jefe Final!',
+                    'Es un monstruo de agua gigante. ¡Muévete rápido y dispárale! ¡Cuidado, sus pirañas son más fuertes!',
+                    '¡A Luchar!',
+                    () => {
+                        document.getElementById('controls').classList.add('hidden');
+                        document.getElementById('mobile-controls').classList.remove('hidden');
+                        document.getElementById('character-selection').classList.add('hidden');
+                        initLevel();
+                        gameLoop();
+                    }
+                );
+            } else {
+                gameState = 'playing';
+                document.getElementById('controls').classList.add('hidden');
+                document.getElementById('mobile-controls').classList.remove('hidden');
+                document.getElementById('character-selection').classList.add('hidden');
+                lives = 3;
+                initLevel();
+                gameLoop();
+            }
+        }
+
+        function resetGame() {
+            gameState = 'menu';
+            currentLevel = 1;
+            score = 0;
+            lives = 3;
+            
+            // Volver a mostrar los controles del menú
+            document.getElementById('controls').classList.remove('hidden');
+            document.getElementById('startButton').classList.remove('hidden');
+            document.getElementById('retryButton').classList.add('hidden');
+            document.getElementById('mobile-controls').classList.add('hidden');
+            document.getElementById('character-selection').classList.remove('hidden');
+
+            // Limpiar canvas y actualizar score/nivel
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            document.getElementById('level-display').textContent = `Nivel: 1`;
+            document.getElementById('score-display').textContent = `Pirañas Derrotadas: 0`;
+            document.getElementById('lives-display').textContent = `Vidas: 3`;
+
+            // Redibujar el personaje en el centro del menú
+            player.x = 50;
+            player.y = canvas.height / 2;
+            drawPlayer();
+        }
+
+        // --- Interfaz de Usuario (UI) ---
+        
+        // Renderiza los botones de selección de personaje
+        function renderCharacterButtons() {
+            const selectionDiv = document.getElementById('character-selection');
+            selectionDiv.innerHTML = ''; // Limpiar
+            
+            characters.forEach(char => {
+                let icon = '';
+                if (char.id === 'kitty') icon = '🎀';
+                else if (char.id === 'melody') icon = '🐰';
+                else if (char.id === 'kuromi') icon = '😈';
+                else if (char.id === 'cinnamoroll') icon = '☁️'; // Nube por Cinnamoroll
+
+                const button = document.createElement('button');
+                button.className = `character-button bg-white p-3 rounded-full flex flex-col items-center ${selectedCharacter.id === char.id ? 'selected' : ''} ${char.locked ? 'opacity-50 cursor-not-allowed' : ''}`;
+                button.innerHTML = `<span class="text-3xl">${icon}</span><span class="text-xs mt-1 font-semibold">${char.name.split(' ')[0]}</span>`;
+                button.title = char.locked ? 'Desbloquea este personaje al ganar el juego.' : char.name;
+
+                if (!char.locked) {
+                    button.onclick = () => {
+                        selectedCharacter = char;
+                        renderCharacterButtons(); // Actualizar el estado visual
+                        if (gameState === 'menu') {
+                            ctx.clearRect(0, 0, canvas.width, canvas.height);
+                            drawPlayer();
+                        }
+                    };
+                }
+                selectionDiv.appendChild(button);
+            });
+        }
+        
+        // --- Controles (Teclado y Táctil) ---
+        
+        // Manejadores de eventos de teclado
+        document.addEventListener('keydown', (e) => {
+            if (gameState === 'playing' || gameState === 'boss') {
+                if (e.key in keys) {
+                    keys[e.key] = true;
+                    e.preventDefault();
+                }
+                // Disparo: La barra espaciadora solo dispara una vez por pulsación
+                if (e.code === 'Space' && !keys.Space) {
+                    keys.Space = true;
+                    shoot();
+                    e.preventDefault();
+                }
+                
+                // Mapear teclas de dirección a la velocidad del jugador
+                player.dx = (keys.ArrowRight ? 1 : 0) + (keys.ArrowLeft ? -1 : 0);
+                player.dy = (keys.ArrowDown ? 1 : 0) + (keys.ArrowUp ? -1 : 0);
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            if (e.key in keys) {
+                keys[e.key] = false;
+                e.preventDefault();
+            }
+            if (e.code === 'Space') {
+                 keys.Space = false; // Resetear la tecla de espacio
+            }
+            
+            // Actualizar la dirección después de soltar la tecla
+            player.dx = (keys.ArrowRight ? 1 : 0) + (keys.ArrowLeft ? -1 : 0);
+            player.dy = (keys.ArrowDown ? 1 : 0) + (keys.ArrowUp ? -1 : 0);
+        });
+        
+        // Asignar controles táctiles
+        function setupTouchControls() {
+            const controls = [
+                { id: 'up-control', key: 'ArrowUp' },
+                { id: 'down-control', key: 'ArrowDown' },
+                { id: 'left-control', key: 'ArrowLeft' },
+                { id: 'right-control', key: 'ArrowRight' }
+            ];
+
+            controls.forEach(control => {
+                const button = document.getElementById(control.id);
+                if (button) {
+                    // Start movement on touchstart/mousedown
+                    ['touchstart', 'mousedown'].forEach(event => {
+                        button.addEventListener(event, (e) => {
+                            e.preventDefault();
+                            keys[control.key] = true;
+                            // Update player velocity immediately
+                            player.dx = (keys.ArrowRight ? 1 : 0) + (keys.ArrowLeft ? -1 : 0);
+                            player.dy = (keys.ArrowDown ? 1 : 0) + (keys.ArrowUp ? -1 : 0);
+                        });
+                    });
+
+                    // Stop movement on touchend/mouseup/mouseleave
+                    ['touchend', 'mouseup', 'mouseleave'].forEach(event => {
+                        button.addEventListener(event, (e) => {
+                            e.preventDefault();
+                            keys[control.key] = false;
+                            // Update player velocity immediately
+                            player.dx = (keys.ArrowRight ? 1 : 0) + (keys.ArrowLeft ? -1 : 0);
+                            player.dy = (keys.ArrowDown ? 1 : 0) + (keys.ArrowUp ? -1 : 0);
+                        });
+                    });
+                }
+            });
+
+            // Botón de disparo
+            document.getElementById('shoot-control')?.addEventListener('click', shoot);
+        }
+        
+        // --- Inicialización ---
+
+        window.onload = function() {
+            // Configurar el tamaño del canvas de forma responsiva
+            const containerWidth = document.getElementById('game-container').clientWidth - 40; 
+            canvas.width = Math.min(containerWidth, 560);
+            canvas.height = 300;
+            player.y = canvas.height / 2;
+            player.x = 50;
+            
+            // Eventos de control
+            document.getElementById('startButton').addEventListener('click', startGame);
+            document.getElementById('retryButton').addEventListener('click', resetGame);
+            
+            // Configurar los controles táctiles
+            setupTouchControls();
+
+            // Inicializar la UI de selección de personaje y el juego
+            renderCharacterButtons();
+            resetGame();
+        };
+
+    </script>
+</body>
+</html>

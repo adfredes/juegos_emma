@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rosalina's Mansion Rampage</title>
+    <!-- Carga de Tailwind CSS para el estilo -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Fuentes y estilos -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1117; /* Fondo oscuro, temático de mansión */
+        }
+        #game-container {
+            width: 100%;
+            max-width: 800px;
+            margin: 0 auto;
+            border: 4px solid #1f2937;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+        canvas {
+            display: block;
+            background-color: #1a202c; /* Interior oscuro de la mansión */
+        }
+        /* Estilos específicos de la interfaz */
+        .stat-card {
+            background-color: #1f2937;
+            border-radius: 8px;
+            padding: 8px 12px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+            font-size: 0.9rem;
+        }
+        .action-button {
+            transition: transform 0.1s;
+        }
+        .action-button:active {
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div id="game-container" class="bg-gray-800">
+        <h1 class="text-2xl font-bold text-center p-4 text-white bg-gray-900 border-b-2 border-indigo-500 rounded-t-lg">
+            Rosalina's Mansion Rampage
+        </h1>
+
+        <!-- HUD: Indicadores del juego -->
+        <div id="hud" class="flex justify-between items-center p-3 bg-gray-700 text-white">
+            <div class="stat-card text-yellow-300">
+                Rescatados: <span id="rescued-count">0</span> / 10
+            </div>
+            <div class="stat-card text-red-400">
+                Vida Estelar: <span id="health-bar">█████</span>
+            </div>
+            <div class="stat-card text-blue-300">
+                Récord: <span id="high-score">0</span>
+            </div>
+        </div>
+
+        <!-- Área de juego Canvas -->
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+
+        <!-- Controles para móvil/táctil -->
+        <div id="mobile-controls" class="p-4 bg-gray-900 md:hidden flex justify-between">
+            <!-- Controles de movimiento simplificados -->
+            <div class="flex flex-col items-center">
+                <button id="move-up" class="action-button bg-gray-600 text-white p-3 rounded-full m-1 w-12 h-12">▲</button>
+                <div class="flex">
+                    <button id="move-left" class="action-button bg-gray-600 text-white p-3 rounded-full m-1 w-12 h-12">◀</button>
+                    <button id="move-down" class="action-button bg-gray-600 text-white p-3 rounded-full m-1 w-12 h-12">▼</button>
+                    <button id="move-right" class="action-button bg-gray-600 text-white p-3 rounded-full m-1 w-12 h-12">▶</button>
+                </div>
+            </div>
+
+            <!-- Botones de acción -->
+            <div class="flex flex-col justify-center space-y-2">
+                <button id="action-stun" class="action-button bg-yellow-500 hover:bg-yellow-600 text-gray-900 font-bold p-3 rounded-xl shadow-lg">
+                    Linterna (Stun)
+                </button>
+                <button id="action-shoot" class="action-button bg-red-600 hover:bg-red-700 text-white font-bold p-3 rounded-xl shadow-lg">
+                    Metralleta (Shoot)
+                </button>
+            </div>
+        </div>
+
+        <!-- Mensajes del juego (Modal) -->
+        <div id="game-message" class="fixed inset-0 bg-black bg-opacity-70 hidden items-center justify-center p-4 z-50">
+            <div class="bg-gray-800 p-8 rounded-xl shadow-2xl text-white text-center w-full max-w-sm border-t-4 border-indigo-500">
+                <h2 id="message-title" class="text-3xl font-extrabold mb-4 text-yellow-400">¡Victoria!</h2>
+                <p id="message-body" class="mb-6">Has rescatado a todos los personajes.</p>
+                <button id="close-message" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg">
+                    Volver a Jugar
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Contenedor para mostrar el ID de usuario (Mandatorio para apps multiusuario) -->
+    <p id="user-id-display" class="mt-4 text-xs text-gray-500 text-center">
+        ID de Usuario: Cargando...
+    </p>
+
+    <!-- Importaciones de Firebase -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, onSnapshot, collection, query, limit, orderBy } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Configuración inicial de Firebase (Variables globales inyectadas por el entorno)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        
+        // Exponer las funciones y constantes de Firebase al ámbito global para el script del juego
+        window.Firebase = {
+            initializeApp, getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged,
+            getFirestore, doc, setDoc, onSnapshot, collection, query, limit, orderBy, setLogLevel,
+            appId, firebaseConfig, initialAuthToken
+        };
+    </script>
+
+    <!-- Lógica del juego -->
+    <script type="module">
+        // Se establece el nivel de log de Firestore a Debug
+        // Firebase.setLogLevel('Debug');
+
+        // --- Configuración y Estado del Juego ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        let db, auth;
+        let userId = 'anon'; // Default user ID
+
+        // Constantes del juego
+        const GAME_SIZE = 800; // Ancho y alto de la cuadrícula lógica
+        const TILE_SIZE = 40;
+        const MAP_WIDTH = GAME_SIZE / TILE_SIZE; // 20 tiles
+        const MAP_HEIGHT = canvas.height / TILE_SIZE; // 10 tiles
+        const GHOST_COUNT = 15;
+        const CHARACTER_COUNT = 10;
+        const GHOST_SPEED = 1.5;
+        const PLAYER_SPEED = 3;
+        const STUN_RADIUS = 70; // Radio de aturdimiento de la linterna
+
+        // Estado principal
+        let gameState = 'loading';
+        let isAuthReady = false;
+        let lastTime = 0;
+        let high_score = 0;
+        
+        // NUEVO: Estado para la notificación temporal de rescate
+        let notification = {
+            message: '',
+            timer: 0
+        };
+
+        // Entidades
+        let rosalina = {
+            x: TILE_SIZE * 1.5,
+            y: TILE_SIZE * 1.5,
+            health: 5,
+            vx: 0,
+            vy: 0,
+            stunCooldown: 0,
+            hitCooldown: 0,
+            rescued: 0,
+            score: 0
+        };
+
+        let ghosts = [];
+        let targets = []; // Los 10 personajes a rescatar
+
+        // Mapa de la Mansión (0 = pared, 1 = piso/pasillo/puerta, 2 = spawn de fantasma, 3 = ubicación de personaje)
+        // Nuevo Mapa 10x20 con 10 habitaciones accesibles (targets) y 10 zonas de spawn (fantasmas)
+        const gameMap = [
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+            [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0], // Row 1: Corredor Principal (Inicio)
+            [0,3,0,0,1,3,0,0,1,3,0,0,1,3,0,0,1,3,1,0], // Row 2: Habitaciones 1-4 (Targets)
+            [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0], // Row 3: Corredor
+            [0,3,0,0,1,3,0,0,1,3,0,0,1,3,0,0,1,3,1,0], // Row 4: Habitaciones 5-8 (Targets)
+            [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0], // Row 5: Corredor
+            [0,3,0,0,1,3,0,0,1,3,0,0,1,3,0,0,1,3,1,0], // Row 6: Habitaciones 9-12 (Targets)
+            [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0], // Row 7: Corredor
+            [0,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,2,1,0], // Row 8: Zonas de Spawn (2) y más corredores
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+        ];
+        
+        // El mapa de arriba tiene 12 targets, aseguramos que solo se usen los primeros 10 en setupMapElements
+        // Nombres de los personajes
+        const characterNames = ["Mario", "Luigi", "Peach", "Toad", "Daisy", "Yoshi", "Wario", "Waluigi", "Toadette", "E. Gadd"];
+        let targetPositions = [];
+        let ghostSpawnPositions = [];
+
+        // --- Funciones de Utilidad ---
+
+        function distance(x1, y1, x2, y2) {
+            return Math.sqrt(Math.pow(x1 - x2, 2) + Math.pow(y1 - y2, 2));
+        }
+
+        function getTile(x, y) {
+            const col = Math.floor(x / TILE_SIZE);
+            const row = Math.floor(y / TILE_SIZE);
+            if (row < 0 || row >= MAP_HEIGHT || col < 0 || col >= MAP_WIDTH) return 0; // Fuera de límites
+            return gameMap[row][col];
+        }
+
+        function checkWallCollision(x, y) {
+            // Revisar las 4 esquinas del sprite de Rosalina (simplificado a un punto)
+            const tile = getTile(x, y);
+            return tile === 0;
+        }
+        
+        // --- Inicialización de Firebase y Auth ---
+
+        async function initFirebase() {
+            try {
+                if (window.Firebase && window.Firebase.firebaseConfig && Object.keys(window.Firebase.firebaseConfig).length > 0) {
+                    const { initializeApp, getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, getFirestore } = window.Firebase;
+                    
+                    const app = initializeApp(window.Firebase.firebaseConfig);
+                    auth = getAuth(app);
+                    db = getFirestore(app);
+
+                    // Autenticación: usar token si está disponible, sino anónimo
+                    if (window.Firebase.initialAuthToken) {
+                        await signInWithCustomToken(auth, window.Firebase.initialAuthToken);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+
+                    onAuthStateChanged(auth, (user) => {
+                        if (user) {
+                            userId = user.uid;
+                            document.getElementById('user-id-display').textContent = `ID de Usuario: ${userId}`;
+                            isAuthReady = true;
+                            // Iniciar juego y cargar datos solo después de la autenticación
+                            initGame();
+                            loadHighScore();
+                        } else {
+                            console.error("Autenticación fallida.");
+                        }
+                    });
+                } else {
+                    console.warn("Configuración de Firebase no encontrada. Ejecutando el juego sin persistencia de datos.");
+                    document.getElementById('user-id-display').textContent = `ID de Usuario: Offline`;
+                    isAuthReady = true;
+                    initGame(); // Iniciar juego sin Firestore
+                }
+            } catch (error) {
+                console.error("Error al inicializar Firebase:", error);
+                document.getElementById('user-id-display').textContent = `ID de Usuario: Error`;
+                isAuthReady = true;
+                initGame(); // Iniciar juego sin persistencia en caso de error
+            }
+        }
+
+        // --- Firestore: Récord ---
+
+        // Ruta de la colección pública para récords
+        function getHighScorePath() {
+            return `artifacts/${window.Firebase.appId}/public/data/high_scores`;
+        }
+
+        function loadHighScore() {
+            if (!isAuthReady || !db) return;
+            const scoresCollection = window.Firebase.collection(db, getHighScorePath());
+            // Intenta obtener el mejor récord (usando score en orden descendente)
+            const q = window.Firebase.query(scoresCollection, window.Firebase.orderBy('score', 'desc'), window.Firebase.limit(1));
+            
+            // onSnapshot para actualizar en tiempo real
+            window.Firebase.onSnapshot(q, (snapshot) => {
+                if (!snapshot.empty) {
+                    high_score = snapshot.docs[0].data().score;
+                } else {
+                    high_score = 0;
+                }
+                document.getElementById('high-score').textContent = high_score;
+            }, (error) => {
+                console.error("Error al cargar el récord:", error);
+            });
+        }
+
+        async function saveHighScore(newScore) {
+            if (!isAuthReady || !db || newScore <= high_score) return;
+            
+            // El récord se almacena como un documento único llamado 'best' para facilidad
+            const scoreRef = window.Firebase.doc(db, getHighScorePath(), 'best');
+            
+            try {
+                await window.Firebase.setDoc(scoreRef, {
+                    score: newScore,
+                    userId: userId,
+                    timestamp: new Date()
+                }, { merge: true });
+
+                high_score = newScore;
+                document.getElementById('high-score').textContent = high_score;
+            } catch (error) {
+                console.error("Error al guardar el récord:", error);
+            }
+        }
+
+
+        // --- Lógica del Juego ---
+
+        function setupMapElements() {
+            targetPositions = [];
+            ghostSpawnPositions = [];
+            let targetCount = 0;
+
+            for (let row = 0; row < MAP_HEIGHT; row++) {
+                for (let col = 0; col < MAP_WIDTH; col++) {
+                    if (gameMap[row][col] === 3 && targetCount < CHARACTER_COUNT) {
+                        // Aseguramos que solo se carguen los 10 personajes
+                        targetPositions.push({ 
+                            x: col * TILE_SIZE + TILE_SIZE / 2, 
+                            y: row * TILE_SIZE + TILE_SIZE / 2, 
+                            name: characterNames[targetCount], 
+                            found: false 
+                        });
+                        targetCount++;
+                    }
+                    if (gameMap[row][col] === 2) {
+                        ghostSpawnPositions.push({ x: col * TILE_SIZE + TILE_SIZE / 2, y: row * TILE_SIZE + TILE_SIZE / 2 });
+                    }
+                }
+            }
+            targets = targetPositions.slice();
+        }
+
+        function spawnGhost() {
+            if (ghosts.length >= GHOST_COUNT) return;
+            const spawnPos = ghostSpawnPositions[Math.floor(Math.random() * ghostSpawnPositions.length)];
+            ghosts.push({
+                x: spawnPos.x,
+                y: spawnPos.y,
+                health: 1,
+                state: 'normal', // 'normal', 'stunned'
+                stunTimer: 0,
+                radius: 10 + Math.random() * 5,
+                color: '#8b5cf6', // Color de fantasma
+                speed: GHOST_SPEED + (Math.random() - 0.5) * 0.5
+            });
+        }
+
+        function resetGame() {
+            // Reiniciar estado de Rosalina
+            rosalina.x = TILE_SIZE * 1.5;
+            rosalina.y = TILE_SIZE * 1.5;
+            rosalina.health = 5;
+            rosalina.vx = 0;
+            rosalina.vy = 0;
+            rosalina.stunCooldown = 0;
+            rosalina.hitCooldown = 0;
+            rosalina.rescued = 0;
+            rosalina.score = 0;
+            
+            // Reiniciar notificación
+            notification.timer = 0;
+            notification.message = '';
+
+            // Reiniciar entidades
+            ghosts = [];
+            setupMapElements();
+            for (let i = 0; i < GHOST_COUNT; i++) {
+                spawnGhost();
+            }
+
+            gameState = 'playing';
+            hideMessage();
+        }
+
+        function initGame() {
+            canvas.width = GAME_SIZE;
+            canvas.height = TILE_SIZE * MAP_HEIGHT; // 400px
+            resetGame();
+            window.requestAnimationFrame(gameLoop);
+        }
+        
+        // Función para mostrar notificación temporal (no bloquea el juego)
+        function showTemporaryNotification(message) {
+            notification.message = message;
+            notification.timer = 180; // 3 segundos (60 FPS * 3)
+        }
+
+        // --- Entrada de Usuario y Eventos ---
+
+        let keys = {};
+        let stunPressed = false;
+        let shootPressed = false;
+
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        // Controles de acción (Mouse/Touch)
+        document.getElementById('action-stun').addEventListener('mousedown', () => stunPressed = true);
+        document.getElementById('action-stun').addEventListener('mouseup', () => stunPressed = false);
+        document.getElementById('action-shoot').addEventListener('mousedown', () => shootPressed = true);
+        document.getElementById('action-shoot').addEventListener('mouseup', () => shootPressed = false);
+
+        // Controles de movimiento para móvil
+        document.getElementById('mobile-controls').querySelectorAll('button').forEach(button => {
+            button.addEventListener('touchstart', (e) => {
+                e.preventDefault(); // Previene zoom
+                const action = button.id.split('-').pop();
+                if (['up', 'down', 'left', 'right'].includes(action)) {
+                    keys[`Arrow${action.charAt(0).toUpperCase() + action.slice(1)}`] = true;
+                } else if (action === 'stun') {
+                    stunPressed = true;
+                } else if (action === 'shoot') {
+                    shootPressed = true;
+                }
+            });
+            button.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                const action = button.id.split('-').pop();
+                if (['up', 'down', 'left', 'right'].includes(action)) {
+                    keys[`Arrow${action.charAt(0).toUpperCase() + action.slice(1)}`] = false;
+                } else if (action === 'stun') {
+                    stunPressed = false;
+                } else if (action === 'shoot') {
+                    shootPressed = false;
+                }
+            });
+        });
+
+        document.getElementById('close-message').addEventListener('click', () => {
+            resetGame();
+        });
+
+
+        // --- Lógica de Actualización (Update) ---
+
+        function updatePlayer() {
+            rosalina.vx = 0;
+            rosalina.vy = 0;
+
+            if (keys['ArrowUp'] || keys['w']) rosalina.vy = -PLAYER_SPEED;
+            if (keys['ArrowDown'] || keys['s']) rosalina.vy = PLAYER_SPEED;
+            if (keys['ArrowLeft'] || keys['a']) rosalina.vx = -PLAYER_SPEED;
+            if (keys['ArrowRight'] || keys['d']) rosalina.vx = PLAYER_SPEED;
+
+            // Normalización de velocidad diagonal
+            if (rosalina.vx !== 0 && rosalina.vy !== 0) {
+                rosalina.vx *= 0.707;
+                rosalina.vy *= 0.707;
+            }
+
+            let newX = rosalina.x + rosalina.vx;
+            let newY = rosalina.y + rosalina.vy;
+
+            // Colisión simple (revisa si el nuevo punto está en una pared)
+            if (!checkWallCollision(newX, rosalina.y)) {
+                rosalina.x = newX;
+            }
+            if (!checkWallCollision(rosalina.x, newY)) {
+                rosalina.y = newY;
+            }
+            
+            // Cooldowns
+            if (rosalina.stunCooldown > 0) rosalina.stunCooldown--;
+            if (rosalina.hitCooldown > 0) rosalina.hitCooldown--;
+
+            // Acción: Linterna (Stun)
+            if (stunPressed || keys[' ']) { // Barra espaciadora o botón de stun
+                if (rosalina.stunCooldown === 0) {
+                    rosalina.stunCooldown = 30; // Pequeño cooldown
+                    ghosts.forEach(ghost => {
+                        if (distance(rosalina.x, rosalina.y, ghost.x, ghost.y) < STUN_RADIUS) {
+                            ghost.state = 'stunned';
+                            ghost.stunTimer = 180; // 3 segundos de aturdimiento (60 FPS * 3)
+                            ghost.color = '#fffb00'; // Fantasma aturdido (amarillo)
+                        }
+                    });
+                }
+            }
+
+            // Acción: Metralleta (Shoot)
+            if (shootPressed || keys['e']) { // Tecla 'e' o botón de shoot
+                shootPressed = false; // Solo dispara una vez por pulsación
+                for (let i = ghosts.length - 1; i >= 0; i--) {
+                    const ghost = ghosts[i];
+                    if (ghost.state === 'stunned') {
+                        ghosts.splice(i, 1); // Elimina el fantasma
+                        rosalina.score += 10;
+                    }
+                }
+            }
+        }
+
+        function updateGhosts() {
+            for (let i = ghosts.length - 1; i >= 0; i--) {
+                const ghost = ghosts[i];
+
+                if (ghost.state === 'stunned') {
+                    ghost.stunTimer--;
+                    if (ghost.stunTimer <= 0) {
+                        ghost.state = 'normal';
+                        ghost.color = '#8b5cf6';
+                    }
+                } else {
+                    // Movimiento simple: perseguir a Rosalina
+                    const dx = rosalina.x - ghost.x;
+                    const dy = rosalina.y - ghost.y;
+                    const dist = distance(0, 0, dx, dy);
+
+                    if (dist > 5) {
+                        ghost.x += (dx / dist) * ghost.speed;
+                        ghost.y += (dy / dist) * ghost.speed;
+                    }
+
+                    // Colisión con Rosalina
+                    if (dist < rosalina.radius + ghost.radius && rosalina.hitCooldown === 0) {
+                        rosalina.health--;
+                        rosalina.hitCooldown = 60; // 1 segundo de invulnerabilidad
+                        rosalina.score = Math.max(0, rosalina.score - 50); // Penalización por daño
+                    }
+                }
+            }
+        }
+
+        function checkTargets() {
+            targets = targets.filter(target => {
+                if (!target.found && distance(rosalina.x, rosalina.y, target.x, target.y) < TILE_SIZE / 2) {
+                    target.found = true;
+                    rosalina.rescued++;
+                    rosalina.score += 500;
+                    
+                    // Solo muestra una notificación temporal, el juego continúa
+                    showTemporaryNotification(`¡Has encontrado a ${target.name}!`);
+                    
+                    return false; // Eliminar de la lista activa
+                }
+                return true;
+            });
+
+            // Condición de Victoria: Solo se activa el modal al rescatar a TODOS
+            if (rosalina.rescued >= CHARACTER_COUNT && gameState === 'playing') {
+                gameState = 'win';
+                saveHighScore(rosalina.score);
+                showMessage("¡Misión Cumplida!", `¡Rosalina ha rescatado a todos los ${CHARACTER_COUNT} personajes! Puntuación final: ${rosalina.score}`);
+            }
+
+            if (rosalina.health <= 0 && gameState === 'playing') {
+                gameState = 'lose';
+                saveHighScore(rosalina.score);
+                showMessage("Capturada", `Los fantasmas te atraparon. ¡Inténtalo de nuevo! Puntuación: ${rosalina.score}`);
+            }
+        }
+
+        function updateHUD() {
+            document.getElementById('rescued-count').textContent = `${rosalina.rescued}`;
+
+            let healthBar = '';
+            for (let i = 0; i < 5; i++) {
+                healthBar += (i < rosalina.health) ? '█' : '░';
+            }
+            document.getElementById('health-bar').textContent = healthBar;
+        }
+
+        // --- Renderizado (Draw) ---
+
+        function drawMap() {
+            for (let row = 0; row < MAP_HEIGHT; row++) {
+                for (let col = 0; col < MAP_WIDTH; col++) {
+                    const tileType = gameMap[row][col];
+                    // Colores: Piso/Corredor (1a202c), Pared (0d1117)
+                    ctx.fillStyle = tileType === 0 ? '#0d1117' : '#1a202c'; 
+                    ctx.fillRect(col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+                    ctx.strokeStyle = '#2d3748';
+                    ctx.strokeRect(col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+                }
+            }
+        }
+
+        function drawPlayer() {
+            // Animación de invulnerabilidad
+            if (rosalina.hitCooldown > 0 && Math.floor(rosalina.hitCooldown / 10) % 2 === 0) {
+                return; // Efecto de parpadeo
+            }
+
+            ctx.beginPath();
+            ctx.arc(rosalina.x, rosalina.y, 15, 0, Math.PI * 2);
+            ctx.fillStyle = '#6366f1'; // Color de Rosalina (Índigo)
+            ctx.fill();
+            ctx.strokeStyle = '#a5b4fc';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.closePath();
+
+            // Dibujar círculo de alcance del stun
+            if (rosalina.stunCooldown > 20) {
+                ctx.beginPath();
+                ctx.arc(rosalina.x, rosalina.y, STUN_RADIUS, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(255, 255, 0, 0.3)';
+                ctx.lineWidth = 5;
+                ctx.stroke();
+                ctx.closePath();
+            }
+        }
+
+        function drawGhosts() {
+            ghosts.forEach(ghost => {
+                ctx.beginPath();
+                ctx.arc(ghost.x, ghost.y, ghost.radius, 0, Math.PI * 2);
+                ctx.fillStyle = ghost.color;
+                ctx.fill();
+                ctx.strokeStyle = '#e0f2f1'; // Borde claro
+                ctx.lineWidth = ghost.state === 'stunned' ? 4 : 1;
+                ctx.stroke();
+                ctx.closePath();
+            });
+        }
+
+        function drawTargets() {
+            targets.forEach(target => {
+                ctx.beginPath();
+                ctx.arc(target.x, target.y, 8, 0, Math.PI * 2);
+                ctx.fillStyle = '#f97316'; // Color Naranja (Personaje)
+                ctx.fill();
+                
+                // Dibujar la inicial del personaje
+                ctx.fillStyle = '#FFFFFF';
+                ctx.font = '8px Inter';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(target.name.charAt(0), target.x, target.y);
+                ctx.closePath();
+            });
+        }
+        
+        // NUEVO: Dibuja la notificación temporal en el canvas
+        function drawNotification() {
+            if (notification.timer > 0) {
+                // Fondo semi-transparente centrado
+                const width = 400;
+                const height = 40;
+                const x = GAME_SIZE / 2 - width / 2;
+                const y = 50;
+
+                ctx.fillStyle = 'rgba(16, 185, 129, 0.8)'; // Fondo Verde éxito
+                ctx.fillRect(x, y, width, height);
+                
+                // Texto de la notificación
+                ctx.fillStyle = '#FFFFFF';
+                ctx.font = '16px Inter';
+                ctx.textAlign = 'center';
+                ctx.fillText(notification.message, GAME_SIZE / 2, y + 25);
+            }
+        }
+
+        // Función para mostrar el modal de fin de partida (Win/Lose)
+        function showMessage(title, body) {
+            document.getElementById('message-title').textContent = title;
+            document.getElementById('message-body').textContent = body;
+            document.getElementById('game-message').style.display = 'flex';
+        }
+
+        function hideMessage() {
+            document.getElementById('game-message').style.display = 'none';
+        }
+
+
+        // --- Bucle Principal del Juego ---
+
+        function gameLoop(timestamp) {
+            const deltaTime = timestamp - lastTime;
+            lastTime = timestamp;
+
+            if (gameState === 'playing') {
+                updatePlayer();
+                updateGhosts();
+                checkTargets();
+                // Actualiza el temporizador de la notificación
+                if (notification.timer > 0) notification.timer--;
+            }
+            
+            // Renderizado
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            drawMap();
+            drawTargets();
+            drawGhosts();
+            drawPlayer();
+            
+            // Dibuja la notificación temporal encima de todo
+            drawNotification();
+
+            updateHUD();
+
+            // Continuar el bucle
+            window.requestAnimationFrame(gameLoop);
+        }
+
+        // Iniciar el proceso: primero Firebase, luego el juego
+        initFirebase();
+
+    </script>
+</body>
+</html>
