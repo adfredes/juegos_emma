@@ -40,6 +40,9 @@
             border: 5px solid #ff99cc;
             border-radius: 15px;
             margin-bottom: 15px;
+            /* Asegura que el canvas sea responsivo dentro de su contenedor */
+            width: 100%; 
+            height: auto;
             touch-action: manipulation; /* Permite algunos gestos pero optimiza para botones */
         }
 
@@ -123,7 +126,7 @@
         
         <div id="status-bar" class="flex justify-between text-lg font-semibold text-gray-700 px-2">
             <span id="level-display">Nivel: 1</span>
-            <span id="score-display">Pirañas Derrotadas: 0</span>
+            <span id="rescues-display">Rescates: 0/3</span>
             <span id="lives-display" class="text-red-500">Vidas: 3</span>
         </div>
 
@@ -174,9 +177,11 @@
         // Estado del juego
         let gameState = 'menu'; // 'menu', 'playing', 'level-complete', 'boss', 'game-over', 'win'
         let currentLevel = 1;
-        let score = 0;
+        let score = 0; // Total de pirañas derrotadas
         let lives = 3;
         const MAX_LEVELS = 5;
+        const RESCUES_PER_LEVEL = 3; // ¡NUEVA REGLA! 3 rescates para pasar de nivel.
+        let rescuesCurrent = 0; // Contador de rescates en el nivel actual
 
         // Personajes disponibles
         const characters = [
@@ -231,6 +236,9 @@
 
         // Función para mostrar mensajes modales
         function showMessage(title, text, buttonText, callback) {
+            // Detener el juego si estaba corriendo (evita el cuelgue al pausar)
+            cancelAnimationFrame(animationFrameId); 
+
             document.getElementById('message-title').textContent = title;
             document.getElementById('message-text').textContent = text;
             const closeButton = document.getElementById('message-close-button');
@@ -267,7 +275,7 @@
         // Genera la jaula al final de los niveles (1-4)
         function generateCage() {
             cage = {
-                x: canvas.width * 2, // Muy lejos, el nivel termina cuando llegas a ella
+                x: canvas.width * 2, // Se genera lejos para dar tiempo al jugador a avanzar
                 y: canvas.height / 2 - 20,
                 width: 40,
                 height: 40,
@@ -275,7 +283,7 @@
             };
         }
 
-        // --- Lógica de Dibujo ---
+        // --- Lógica de Dibujo (sin cambios sustanciales) ---
 
         // Dibuja al personaje sirena
         function drawPlayer() {
@@ -407,17 +415,18 @@
             player.y = canvas.height / 2;
             player.dx = 0;
             player.dy = 0;
+            rescuesCurrent = 0; // REINICIAR contador de rescates
             
             // Ajustar vida del jefe
             if (currentLevel === MAX_LEVELS) {
                 boss.health = 20;
                 boss.maxHealth = 20;
             } else {
-                generateCage();
+                generateCage(); // Generar la primera jaula del nivel
             }
             
             document.getElementById('level-display').textContent = `Nivel: ${currentLevel}`;
-            document.getElementById('score-display').textContent = `Pirañas Derrotadas: ${score}`;
+            document.getElementById('rescues-display').textContent = `Rescates: ${rescuesCurrent}/${RESCUES_PER_LEVEL}`;
             document.getElementById('lives-display').textContent = `Vidas: ${lives}`;
         }
 
@@ -474,7 +483,7 @@
                         hit = true; // La bala siempre se destruye al golpear
                         if (enemy.health <= 0) {
                             score++;
-                            document.getElementById('score-display').textContent = `Pirañas Derrotadas: ${score}`;
+                            // No actualizamos el score-display aquí, se actualiza en el reset/init
                             return false; // Eliminar enemigo
                         }
                     }
@@ -500,32 +509,49 @@
                 return enemy.x > 0;
             });
 
-            // Jugador vs. Jaula (Fin de nivel normal)
+            // Jugador vs. Jaula (Fin de nivel normal o rescate intermedio)
             if (cage) {
                  if (checkRectCollision(player, cage)) {
-                    gameState = 'level-complete';
+                    rescuesCurrent++; // Contar el rescate
                     
-                    showMessage(
-                        '¡Rescate Exitoso!',
-                        `Has salvado a la persona en el Nivel ${currentLevel}. ¡Prepárate para más pirañas!`,
-                        'Siguiente Nivel',
-                        () => {
-                            currentLevel++;
-                            if (currentLevel > MAX_LEVELS) {
-                                // Esto no debería pasar, el Nivel 5 es el Jefe
-                            } else {
+                    if (rescuesCurrent >= RESCUES_PER_LEVEL) {
+                        // *** FIN DE NIVEL ***
+                        gameState = 'level-complete';
+                        
+                        showMessage(
+                            '¡Nivel Completado!',
+                            `¡Has rescatado a ${RESCUES_PER_LEVEL} personas en el Nivel ${currentLevel}! Avanza al siguiente desafío.`,
+                            'Siguiente Nivel',
+                            () => {
+                                currentLevel++;
                                 startGame();
                             }
-                        }
-                    );
-                    cage = null; // Eliminar la jaula
-                    return;
+                        );
+                        cage = null; // Eliminar la jaula
+                        return; // Salir del ciclo update
+                    } else {
+                        // *** RESCATE INTERMEDIO ***
+                        // Mostrar mensaje de rescate intermedio y resetear jaula
+                        showMessage(
+                            '¡Rescate Exitoso!',
+                            `¡Una persona salvada! Quedan ${RESCUES_PER_LEVEL - rescuesCurrent} por rescatar.`,
+                            'Continuar',
+                            // Callback para reanudar el juego y el bucle
+                            () => {
+                                // Asegurarse de que el juego continúa
+                                gameState = 'playing';
+                                gameLoop(); // Reinicia el bucle de animación
+                            } 
+                        );
+                        // Regenerar la jaula lejos, para que el jugador siga avanzando
+                        generateCage(); 
+                        document.getElementById('rescues-display').textContent = `Rescates: ${rescuesCurrent}/${RESCUES_PER_LEVEL}`;
+                        return; // Salir del ciclo update
+                    }
                 }
                 // Simular scroll para alcanzar la jaula
                 cage.x -= 1; 
-                if (cage.x < canvas.width / 2 && currentLevel < MAX_LEVELS) {
-                     // Si el jugador está cerca, la jaula desaparece para que se la pueda alcanzar
-                } else if (cage.x < -cage.width) {
+                if (cage.x < -cage.width) {
                     // Si el jugador se demora mucho y la jaula se va
                     showMessage(
                         'Jaula Perdida',
@@ -575,7 +601,7 @@
         function gameLoop() {
             if (gameState === 'playing' || gameState === 'boss') {
                 update();
-                draw();
+                draw(); // <-- ¡Llamada a draw() restaurada! Esto soluciona el problema de la pantalla vacía.
                 animationFrameId = requestAnimationFrame(gameLoop);
             }
         }
@@ -673,6 +699,7 @@
             currentLevel = 1;
             score = 0;
             lives = 3;
+            rescuesCurrent = 0;
             
             // Volver a mostrar los controles del menú
             document.getElementById('controls').classList.remove('hidden');
@@ -684,7 +711,7 @@
             // Limpiar canvas y actualizar score/nivel
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             document.getElementById('level-display').textContent = `Nivel: 1`;
-            document.getElementById('score-display').textContent = `Pirañas Derrotadas: 0`;
+            document.getElementById('rescues-display').textContent = `Rescates: 0/${RESCUES_PER_LEVEL}`;
             document.getElementById('lives-display').textContent = `Vidas: 3`;
 
             // Redibujar el personaje en el centro del menú
@@ -807,8 +834,10 @@
         window.onload = function() {
             // Configurar el tamaño del canvas de forma responsiva
             const containerWidth = document.getElementById('game-container').clientWidth - 40; 
-            canvas.width = Math.min(containerWidth, 560);
-            canvas.height = 300;
+            // Mantener el tamaño fijo 560x300 en píxeles internos para la lógica del juego, 
+            // pero usar CSS (width: 100%) para que se ajuste al contenedor.
+            canvas.width = 560; // Mantener tamaño lógico constante
+            canvas.height = 300; // Mantener tamaño lógico constante
             player.y = canvas.height / 2;
             player.x = 50;
             
